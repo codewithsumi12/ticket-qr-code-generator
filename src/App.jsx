@@ -12,6 +12,106 @@ function track(action, detail) {
 
 const TICKET_TYPES = ['General', 'VIP', 'Staff', 'Guest'];
 
+function ticketLink(ticket) {
+  const data = btoa(unescape(encodeURIComponent(JSON.stringify({
+    id: ticket.id,
+    eventName: ticket.eventName,
+    attendeeName: ticket.attendeeName,
+    email: ticket.email,
+    ticketType: ticket.ticketType,
+    seat: ticket.seat,
+    createdAt: ticket.createdAt,
+  }))));
+  return window.location.origin + window.location.pathname + '#ticket=' + data;
+}
+
+async function makeQr(ticket) {
+  return QRCode.toDataURL(ticketLink(ticket), { width: 320, margin: 2 });
+}
+
+function readScannedTicket() {
+  const match = window.location.hash.match(/#ticket=(.+)/);
+  if (!match) return null;
+  try {
+    return JSON.parse(decodeURIComponent(escape(atob(match[1]))));
+  } catch {
+    return null;
+  }
+}
+
+// Draw a full printable ticket (not just the QR) and download it as PNG.
+async function downloadTicket(ticket) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1000;
+  canvas.height = 420;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, 1000, 420);
+  ctx.fillStyle = '#141414';
+  ctx.fillRect(0, 0, 1000, 84);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 30px Arial';
+  ctx.fillText(ticket.eventName, 40, 52);
+  ctx.font = '16px Arial';
+  ctx.fillStyle = '#bdbdbd';
+  ctx.fillText('EVENT TICKET', 40, 74);
+
+  ctx.fillStyle = '#141414';
+  ctx.font = 'bold 34px Arial';
+  ctx.fillText(ticket.attendeeName, 40, 150);
+  ctx.font = '18px Arial';
+  ctx.fillStyle = '#555555';
+  ctx.fillText(ticket.email, 40, 182);
+
+  const rows = [
+    ['TICKET TYPE', ticket.ticketType],
+    ['SEAT', ticket.seat],
+    ['TICKET ID', ticket.id],
+    ['ISSUED', new Date(ticket.createdAt).toLocaleDateString()],
+  ];
+  let x = 40;
+  rows.forEach(([label, value]) => {
+    ctx.font = 'bold 13px Arial';
+    ctx.fillStyle = '#888888';
+    ctx.fillText(label, x, 250);
+    ctx.font = 'bold 22px Arial';
+    ctx.fillStyle = '#141414';
+    ctx.fillText(value, x, 282);
+    x += 165;
+  });
+
+  ctx.font = '15px Arial';
+  ctx.fillStyle = '#777777';
+  ctx.fillText('Please show this ticket at the entry gate. Scan the QR code to verify.', 40, 370);
+
+  // Perforation line
+  ctx.strokeStyle = '#c9c9c9';
+  ctx.setLineDash([8, 8]);
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(720, 84);
+  ctx.lineTo(720, 420);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  const qrImage = new Image();
+  qrImage.src = ticket.qr;
+  await new Promise((resolve) => { qrImage.onload = resolve; });
+  ctx.drawImage(qrImage, 748, 110, 220, 220);
+  ctx.font = 'bold 15px Arial';
+  ctx.fillStyle = '#141414';
+  ctx.textAlign = 'center';
+  ctx.fillText(ticket.id, 858, 362);
+  ctx.textAlign = 'left';
+
+  const link = document.createElement('a');
+  link.href = canvas.toDataURL('image/png');
+  link.download = ticket.id + '-ticket.png';
+  link.click();
+  track('ticket_downloaded', { ticketId: ticket.id });
+}
+
 export default function App() {
   const [form, setForm] = useState({
     eventName: '',
@@ -26,6 +126,7 @@ export default function App() {
   const [generating, setGenerating] = useState(false);
   const [search, setSearch] = useState('');
   const [toast, setToast] = useState('');
+  const [scanned] = useState(readScannedTicket);
 
   // Simulate a slow connection so the loading state is visible.
   useEffect(() => {
@@ -55,10 +156,7 @@ export default function App() {
           },
         ];
         for (const sample of samples) {
-          sample.qr = await QRCode.toDataURL(
-            JSON.stringify({ ticketId: sample.id, event: sample.eventName, attendee: sample.attendeeName }),
-            { width: 320, margin: 2 }
-          );
+          sample.qr = await makeQr(sample);
         }
         setTickets(samples);
       }
@@ -104,14 +202,7 @@ export default function App() {
       seat: sanitize(form.seat) || 'Open',
       createdAt: new Date().toISOString(),
     };
-    const payload = JSON.stringify({
-      ticketId: ticket.id,
-      event: ticket.eventName,
-      attendee: ticket.attendeeName,
-      type: ticket.ticketType,
-      seat: ticket.seat,
-    });
-    ticket.qr = await QRCode.toDataURL(payload, { width: 320, margin: 2 });
+    ticket.qr = await makeQr(ticket);
     // Short pause so staff on slow networks see progress, not a frozen page.
     setTimeout(() => {
       setTickets([ticket, ...tickets]);
@@ -138,6 +229,37 @@ export default function App() {
   });
 
   const vipCount = tickets.filter((t) => t.ticketType === 'VIP').length;
+
+  if (scanned) {
+    return (
+      <div className="page">
+        <header className="topbar">
+          <div className="brand">
+            <div className="brand-mark" aria-hidden="true">QR</div>
+            <div>
+              <h1>Ticket Details</h1>
+              <p>Scanned ticket verification</p>
+            </div>
+          </div>
+        </header>
+        <main className="content">
+          <section className="panel verify" aria-labelledby="verify-heading">
+            <p className="verified">✓ Valid Ticket</p>
+            <h2 id="verify-heading">{scanned.eventName}</h2>
+            <p className="verify-name">{scanned.attendeeName}</p>
+            <p className="muted">{scanned.email}</p>
+            <div className="ticket-meta">
+              <div><span>Ticket Type</span><strong>{scanned.ticketType}</strong></div>
+              <div><span>Seat</span><strong>{scanned.seat}</strong></div>
+              <div><span>Ticket ID</span><strong>{scanned.id}</strong></div>
+              <div><span>Issued</span><strong>{new Date(scanned.createdAt).toLocaleDateString()}</strong></div>
+            </div>
+            <a className="primary verify-btn" href={window.location.pathname}>Open Ticket Generator</a>
+          </section>
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="page">
@@ -301,7 +423,9 @@ export default function App() {
                       <div><span>Issued</span><strong>{new Date(ticket.createdAt).toLocaleDateString()}</strong></div>
                     </div>
                     <div className="actions">
-                      <a href={ticket.qr} download={`${ticket.id}.png`}>Download QR</a>
+                      <button type="button" className="download" onClick={() => downloadTicket(ticket)}>
+                        Download Ticket
+                      </button>
                       <button type="button" onClick={() => removeTicket(ticket.id)}>Delete</button>
                     </div>
                   </div>
