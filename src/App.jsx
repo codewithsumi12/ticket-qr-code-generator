@@ -377,6 +377,7 @@ export default function App() {
     const res = await fetch('/api/tickets/' + id + '/checkin', { method: 'POST', headers }).catch(() => null);
     if (res && res.ok) {
       setScanResult({ ok: true, text: 'Entry marked — ' + info.attendeeName + ' · ' + info.eventName + ' · Seat ' + info.seat });
+      setTickets((list) => list.map((t) => (t.id === id ? { ...t, status: 'used' } : t)));
       track('gate_checkin', { ticketId: id });
     } else {
       setScanResult({ ok: false, text: 'Check-in failed. Login karke dobara try kijiye.' });
@@ -469,6 +470,26 @@ export default function App() {
                   onClick={() => manualId.trim() && checkInById(manualId.trim())}>
                   Check In
                 </button>
+                <h3 className="desk-list-heading">All Tickets ({tickets.length})</h3>
+                {tickets.length === 0 ? (
+                  <p className="muted">No tickets yet.</p>
+                ) : (
+                  <ul className="desk-list">
+                    {tickets.map((t) => (
+                      <li key={t.id}>
+                        <div>
+                          <strong>{t.attendeeName}</strong>
+                          <span>{t.eventName} · Seat {t.seat} · {t.id}</span>
+                        </div>
+                        {(!t.status || t.status === 'active') ? (
+                          <button type="button" onClick={() => checkInById(t.id)}>Check In</button>
+                        ) : (
+                          <span className="badge badge-status">{t.status}</span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </>
             )}
           </section>
