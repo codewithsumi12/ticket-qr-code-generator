@@ -21,6 +21,9 @@ function ticketLink(ticket) {
     email: ticket.email,
     ticketType: ticket.ticketType,
     seat: ticket.seat,
+    eventDate: ticket.eventDate || '',
+    eventTime: ticket.eventTime || '',
+    venue: ticket.venue || '',
     createdAt: ticket.createdAt,
   }))));
   return window.location.origin + window.location.pathname + '#ticket=' + data;
@@ -62,6 +65,10 @@ async function downloadTicket(ticket) {
   ctx.font = 'bold 34px Arial';
   ctx.fillText(ticket.attendeeName, 40, 150);
 
+  ctx.font = '17px Arial';
+  ctx.fillStyle = '#333333';
+  const when = [ticket.eventDate, ticket.eventTime, ticket.venue].filter(Boolean).join('  ·  ');
+  if (when) ctx.fillText(when, 40, 205);
   const rows = [
     ['TICKET TYPE', ticket.ticketType],
     ['SEAT', ticket.seat],
@@ -111,6 +118,10 @@ async function downloadTicket(ticket) {
 }
 
 export default function App() {
+  const [events, setEvents] = useState([]);
+  const [selectedEventId, setSelectedEventId] = useState('');
+  const [showEventForm, setShowEventForm] = useState(false);
+  const [eventForm, setEventForm] = useState({ name: '', date: '', time: '', venue: '' });
   const [form, setForm] = useState({
     eventName: '',
     attendeeName: '',
@@ -149,6 +160,12 @@ export default function App() {
         if (!res.ok) throw new Error('API unavailable');
         const rows = await res.json();
         for (const row of rows) row.qr = await makeQr(row);
+        const evRes = await fetch('/api/events', { headers: await authHeaders() });
+        if (evRes.ok) {
+          const evs = await evRes.json();
+          setEvents(evs);
+          if (evs.length) selectEvent(evs[0], evs);
+        }
         setTickets(rows);
         setLoading(false);
         return;
@@ -192,6 +209,41 @@ export default function App() {
     if (!loading) localStorage.setItem('tickets', JSON.stringify(tickets));
   }, [tickets, loading]);
 
+  function selectEvent(event, list) {
+    const ev = typeof event === 'string' ? (list || events).find((e) => e.id === event) : event;
+    if (!ev) return;
+    setSelectedEventId(ev.id);
+    setForm((f) => ({ ...f, eventName: ev.name }));
+    setErrors((e) => ({ ...e, eventName: '' }));
+  }
+
+  const selectedEvent = events.find((e) => e.id === selectedEventId);
+
+  async function saveEvent() {
+    if (!eventForm.name.trim()) return;
+    const event = {
+      id: 'EVT-' + Date.now().toString(36).toUpperCase(),
+      name: sanitize(eventForm.name),
+      date: eventForm.date,
+      time: eventForm.time,
+      venue: sanitize(eventForm.venue),
+    };
+    const headers = await authHeaders();
+    await fetch('/api/events', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify(event),
+    }).catch(() => {});
+    const list = [event, ...events];
+    setEvents(list);
+    selectEvent(event, list);
+    setEventForm({ name: '', date: '', time: '', venue: '' });
+    setShowEventForm(false);
+    setToast('Event saved: ' + event.name);
+    setTimeout(() => setToast(''), 3500);
+    track('event_saved', { eventId: event.id });
+  }
+
   function update(field, value) {
     setForm({ ...form, [field]: value });
     setErrors({ ...errors, [field]: '' });
@@ -223,6 +275,9 @@ export default function App() {
       email: sanitize(form.email),
       ticketType: form.ticketType,
       seat: sanitize(form.seat) || 'Open',
+      eventDate: selectedEvent ? selectedEvent.date : '',
+      eventTime: selectedEvent ? selectedEvent.time : '',
+      venue: selectedEvent ? selectedEvent.venue : '',
       createdAt: new Date().toISOString(),
     };
     ticket.qr = await makeQr(ticket);
@@ -237,7 +292,7 @@ export default function App() {
     setTimeout(() => {
       setTickets([ticket, ...tickets]);
       setGenerating(false);
-      setForm({ eventName: '', attendeeName: '', email: '', ticketType: 'General', seat: '' });
+      setForm((f) => ({ ...f, attendeeName: '', email: '', seat: '' }));
       track('ticket_qr_generated', { ticketId: ticket.id, type: ticket.ticketType });
       setToast('Ticket ' + ticket.id + ' generated successfully.');
       setTimeout(() => setToast(''), 3500);
@@ -329,6 +384,11 @@ export default function App() {
             <p className="verified">✓ Valid Ticket</p>
             <h2 id="verify-heading">{scanned.eventName}</h2>
             <p className="verify-name">{scanned.attendeeName}</p>
+            {(scanned.eventDate || scanned.venue) && (
+              <p className="muted">
+                {[scanned.eventDate, scanned.eventTime, scanned.venue].filter(Boolean).join(' · ')}
+              </p>
+            )}
             <div className="ticket-meta">
               <div><span>Ticket Type</span><strong>{scanned.ticketType}</strong></div>
               <div><span>Seat</span><strong>{scanned.seat}</strong></div>
@@ -386,19 +446,60 @@ export default function App() {
             <p>Fields marked * are required</p>
           </div>
           <form onSubmit={handleSubmit} noValidate>
-            <label htmlFor="eventName">Event name *</label>
-            <input
-              id="eventName"
-              type="text"
-              value={form.eventName}
-              onChange={(e) => update('eventName', e.target.value)}
+            <label htmlFor="eventSelect">Event *</label>
+            <select
+              id="eventSelect"
+              value={selectedEventId}
+              onChange={(e) => selectEvent(e.target.value)}
               aria-invalid={Boolean(errors.eventName)}
-              aria-describedby={errors.eventName ? 'eventName-error' : undefined}
               className={errors.eventName ? 'invalid' : ''}
-              placeholder="e.g. Annual Tech Conference"
-            />
+            >
+              <option value="">Select an event…</option>
+              {events.map((ev) => (
+                <option key={ev.id} value={ev.id}>{ev.name}</option>
+              ))}
+            </select>
             {errors.eventName && (
-              <p className="error" id="eventName-error" role="alert">{errors.eventName}</p>
+              <p className="error" role="alert">{errors.eventName}</p>
+            )}
+            {selectedEvent && (selectedEvent.date || selectedEvent.venue) && (
+              <p className="event-info">
+                {[selectedEvent.date, selectedEvent.time, selectedEvent.venue].filter(Boolean).join(' · ')}
+              </p>
+            )}
+            <button
+              type="button"
+              className="link-btn"
+              onClick={() => setShowEventForm(!showEventForm)}
+            >
+              {showEventForm ? 'Cancel' : '+ Add new event'}
+            </button>
+            {showEventForm && (
+              <div className="event-form">
+                <label htmlFor="evName">Event name *</label>
+                <input id="evName" type="text" value={eventForm.name}
+                  onChange={(e) => setEventForm({ ...eventForm, name: e.target.value })}
+                  placeholder="e.g. Annual Tech Conference 2026" />
+                <div className="row">
+                  <div>
+                    <label htmlFor="evDate">Date</label>
+                    <input id="evDate" type="date" value={eventForm.date}
+                      onChange={(e) => setEventForm({ ...eventForm, date: e.target.value })} />
+                  </div>
+                  <div>
+                    <label htmlFor="evTime">Time</label>
+                    <input id="evTime" type="time" value={eventForm.time}
+                      onChange={(e) => setEventForm({ ...eventForm, time: e.target.value })} />
+                  </div>
+                </div>
+                <label htmlFor="evVenue">Venue</label>
+                <input id="evVenue" type="text" value={eventForm.venue}
+                  onChange={(e) => setEventForm({ ...eventForm, venue: e.target.value })}
+                  placeholder="e.g. City Convention Hall, Patna" />
+                <button type="button" className="primary" onClick={saveEvent}>
+                  Save Event
+                </button>
+              </div>
             )}
 
             <label htmlFor="attendeeName">Attendee name *</label>
@@ -502,6 +603,11 @@ export default function App() {
                       <span className="badge">{ticket.ticketType}</span>
                     </span>
                     <span>{ticket.attendeeName}</span>
+                    {(ticket.eventDate || ticket.venue) && (
+                      <span className="muted">
+                        {[ticket.eventDate, ticket.eventTime, ticket.venue].filter(Boolean).join(' · ')}
+                      </span>
+                    )}
                     <div className="ticket-meta">
                       <div><span>Ticket ID</span><strong>{ticket.id}</strong></div>
                       <div><span>Seat</span><strong>{ticket.seat}</strong></div>

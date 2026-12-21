@@ -11,6 +11,9 @@ async function ensureTable(db) {
       created_at TEXT NOT NULL
     )`
   ).run();
+  for (const col of ['event_date', 'event_time', 'venue']) {
+    try { await db.prepare('ALTER TABLE tickets ADD COLUMN ' + col + ' TEXT').run(); } catch { /* already exists */ }
+  }
 }
 
 function toTicket(row) {
@@ -21,6 +24,9 @@ function toTicket(row) {
     email: row.email,
     ticketType: row.ticket_type,
     seat: row.seat,
+    eventDate: row.event_date || '',
+    eventTime: row.event_time || '',
+    venue: row.venue || '',
     createdAt: row.created_at,
   };
 }
@@ -54,6 +60,9 @@ export async function onRequestPost(context) {
     email: clean(body.email),
     ticketType: clean(body.ticketType) || 'General',
     seat: clean(body.seat) || 'Open',
+    eventDate: clean(body.eventDate),
+    eventTime: clean(body.eventTime),
+    venue: clean(body.venue),
     createdAt: clean(body.createdAt) || new Date().toISOString(),
   };
   if (!ticket.id || !ticket.eventName || !ticket.attendeeName || !ticket.email) {
@@ -61,9 +70,9 @@ export async function onRequestPost(context) {
   }
   await db
     .prepare(
-      'INSERT OR REPLACE INTO tickets (id, event_name, attendee_name, email, ticket_type, seat, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+      'INSERT OR REPLACE INTO tickets (id, event_name, attendee_name, email, ticket_type, seat, event_date, event_time, venue, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
     )
-    .bind(ticket.id, ticket.eventName, ticket.attendeeName, ticket.email, ticket.ticketType, ticket.seat, ticket.createdAt)
+    .bind(ticket.id, ticket.eventName, ticket.attendeeName, ticket.email, ticket.ticketType, ticket.seat, ticket.eventDate, ticket.eventTime, ticket.venue, ticket.createdAt)
     .run();
   return Response.json(ticket, { status: 201 });
 }

@@ -6,6 +6,9 @@ function toTicket(row) {
     email: row.email,
     ticketType: row.ticket_type,
     seat: row.seat,
+    eventDate: row.event_date || '',
+    eventTime: row.event_time || '',
+    venue: row.venue || '',
     createdAt: row.created_at,
   };
 }
