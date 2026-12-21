@@ -418,7 +418,6 @@ export default function App() {
       if (timer) clearInterval(timer);
       if (stream) stream.getTracks().forEach((t) => t.stop());
     };
-    // eslint-disable-next-line
   }, [isCheckinPage, user]);
 
   async function googleLogin() {
