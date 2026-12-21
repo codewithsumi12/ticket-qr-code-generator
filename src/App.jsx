@@ -104,16 +104,46 @@ export default function App() {
     );
   });
 
+  const vipCount = tickets.filter((t) => t.ticketType === 'VIP').length;
+
   return (
     <div className="page">
-      <header className="header">
-        <h1>Ticket QR Code Generator</h1>
-        <p>Generate scannable QR codes for event tickets in seconds.</p>
+      <header className="topbar">
+        <div className="brand">
+          <div className="brand-mark" aria-hidden="true">QR</div>
+          <div>
+            <h1>Ticket QR Code Generator</h1>
+            <p>Event Ticketing Operations</p>
+          </div>
+        </div>
+        <div className="topbar-meta">
+          <strong>Ticketing Desk</strong>
+          Internal tool · Staff only
+        </div>
       </header>
 
-      <main className="layout">
+      <main className="content">
+        <section className="stats" aria-label="Ticket summary">
+          <div className="stat">
+            <span>Total Tickets</span>
+            <strong>{tickets.length}</strong>
+          </div>
+          <div className="stat">
+            <span>VIP Tickets</span>
+            <strong>{vipCount}</strong>
+          </div>
+          <div className="stat">
+            <span>Events</span>
+            <strong>{new Set(tickets.map((t) => t.eventName)).size}</strong>
+          </div>
+        </section>
+
+        <div className="layout">
         <section className="panel" aria-labelledby="form-heading">
-          <h2 id="form-heading">New Ticket</h2>
+          <div className="panel-head">
+            <h2 id="form-heading">New Ticket</h2>
+            <p>Fields marked * are required</p>
+          </div>
           <form onSubmit={handleSubmit} noValidate>
             <label htmlFor="eventName">Event name *</label>
             <input
@@ -160,6 +190,8 @@ export default function App() {
               <p className="error" id="email-error" role="alert">{errors.email}</p>
             )}
 
+            <div className="row">
+              <div>
             <label htmlFor="ticketType">Ticket type</label>
             <select
               id="ticketType"
@@ -171,6 +203,8 @@ export default function App() {
               ))}
             </select>
 
+              </div>
+              <div>
             <label htmlFor="seat">Seat (optional)</label>
             <input
               id="seat"
@@ -179,6 +213,8 @@ export default function App() {
               onChange={(e) => update('seat', e.target.value)}
               placeholder="e.g. A-12"
             />
+              </div>
+            </div>
 
             <button type="submit" className="primary" disabled={generating}>
               {generating ? 'Generating…' : 'Generate QR Code'}
@@ -187,7 +223,10 @@ export default function App() {
         </section>
 
         <section className="panel" aria-labelledby="list-heading">
-          <h2 id="list-heading">Generated Tickets ({tickets.length})</h2>
+          <div className="panel-head">
+            <h2 id="list-heading">Generated Tickets</h2>
+            <p>{tickets.length} total</p>
+          </div>
           <label htmlFor="search">Search tickets</label>
           <input
             id="search"
@@ -204,7 +243,7 @@ export default function App() {
             </div>
           ) : visible.length === 0 ? (
             <div className="state">
-              <p>No tickets yet.</p>
+              <p className="big">No tickets yet</p>
               <p className="muted">
                 Fill the form and generate your first ticket QR code — it will appear here.
               </p>
@@ -213,12 +252,21 @@ export default function App() {
             <ul className="tickets">
               {visible.map((ticket) => (
                 <li key={ticket.id} className="ticket">
-                  <img src={ticket.qr} alt={`QR code for ticket ${ticket.id}`} width="120" height="120" />
+                  <div className="ticket-qr">
+                    <img src={ticket.qr} alt={`QR code for ticket ${ticket.id}`} width="120" height="120" />
+                  </div>
                   <div className="ticket-info">
-                    <strong>{ticket.eventName}</strong>
-                    <span>{ticket.attendeeName} · {ticket.ticketType}</span>
-                    <span>Seat: {ticket.seat} · {ticket.id}</span>
+                    <span className="event">
+                      {ticket.eventName}
+                      <span className="badge">{ticket.ticketType}</span>
+                    </span>
+                    <span>{ticket.attendeeName}</span>
                     <span className="muted">{ticket.email}</span>
+                    <div className="ticket-meta">
+                      <div><span>Ticket ID</span><strong>{ticket.id}</strong></div>
+                      <div><span>Seat</span><strong>{ticket.seat}</strong></div>
+                      <div><span>Issued</span><strong>{new Date(ticket.createdAt).toLocaleDateString()}</strong></div>
+                    </div>
                     <div className="actions">
                       <a href={ticket.qr} download={`${ticket.id}.png`}>Download QR</a>
                       <button type="button" onClick={() => removeTicket(ticket.id)}>Delete</button>
@@ -229,6 +277,7 @@ export default function App() {
             </ul>
           )}
         </section>
+        </div>
       </main>
 
       <footer className="footer">
