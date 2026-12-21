@@ -268,7 +268,7 @@ export default function App() {
               <div><span>Ticket ID</span><strong>{scanned.id}</strong></div>
               <div><span>Issued</span><strong>{new Date(scanned.createdAt).toLocaleDateString()}</strong></div>
             </div>
-            <a className="primary verify-btn" href={window.location.pathname}>Open Ticket Generator</a>
+            <p className="muted">This page is for verification only.</p>
           </section>
         </main>
       </div>
