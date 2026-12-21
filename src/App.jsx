@@ -139,6 +139,17 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [authReady, setAuthReady] = useState(false);
   const [loginError, setLoginError] = useState('');
+  const [scanStatus, setScanStatus] = useState(null);
+  const [checkinMsg, setCheckinMsg] = useState('');
+
+  useEffect(() => {
+    if (scanned) {
+      fetch('/api/tickets/' + scanned.id)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => setScanStatus(data))
+        .catch(() => {});
+    }
+  }, []);
 
   useEffect(() => onAuthStateChanged(auth, (u) => {
     setUser(u);
@@ -318,6 +329,31 @@ export default function App() {
 
   const vipCount = tickets.filter((t) => t.ticketType === 'VIP').length;
 
+  async function checkIn() {
+    const headers = await authHeaders();
+    const res = await fetch('/api/tickets/' + scanned.id + '/checkin', {
+      method: 'POST', headers,
+    }).catch(() => null);
+    if (res && res.ok) {
+      setCheckinMsg('Entry marked. Welcome!');
+      setScanStatus({ ...scanStatus, status: 'used', checkedInAt: new Date().toISOString() });
+      track('ticket_checked_in', { ticketId: scanned.id });
+    } else if (res && res.status === 409) {
+      const data = await res.json().catch(() => ({}));
+      setCheckinMsg('Already used' + (data.checkedInAt ? ' at ' + new Date(data.checkedInAt).toLocaleString() : '') + '. Entry denied.');
+      setScanStatus({ ...scanStatus, status: data.status || 'used', checkedInAt: data.checkedInAt });
+    } else {
+      setCheckinMsg('Check-in failed. Please try again.');
+    }
+  }
+
+  async function cancelTicket(id) {
+    const headers = await authHeaders();
+    await fetch('/api/tickets/' + id + '/cancel', { method: 'POST', headers }).catch(() => {});
+    setTickets(tickets.map((t) => (t.id === id ? { ...t, status: 'cancelled' } : t)));
+    track('ticket_cancelled', { ticketId: id });
+  }
+
   async function googleLogin() {
     setLoginError('');
     try {
@@ -381,7 +417,13 @@ export default function App() {
         </header>
         <main className="content">
           <section className="panel verify" aria-labelledby="verify-heading">
-            <p className="verified">✓ Valid Ticket</p>
+            {scanStatus && scanStatus.status === 'used' ? (
+              <p className="verified used">✕ Already Used{scanStatus.checkedInAt ? ' · ' + new Date(scanStatus.checkedInAt).toLocaleString() : ''}</p>
+            ) : scanStatus && scanStatus.status === 'cancelled' ? (
+              <p className="verified used">✕ Ticket Cancelled</p>
+            ) : (
+              <p className="verified">✓ Valid Ticket</p>
+            )}
             <h2 id="verify-heading">{scanned.eventName}</h2>
             <p className="verify-name">{scanned.attendeeName}</p>
             {(scanned.eventDate || scanned.venue) && (
@@ -395,7 +437,18 @@ export default function App() {
               <div><span>Ticket ID</span><strong>{scanned.id}</strong></div>
               <div><span>Issued</span><strong>{new Date(scanned.createdAt).toLocaleDateString()}</strong></div>
             </div>
-            <p className="muted">This page is for verification only.</p>
+            {checkinMsg && <p className="checkin-msg" role="status">{checkinMsg}</p>}
+            {user && scanStatus && scanStatus.status === 'active' ? (
+              <button type="button" className="primary" onClick={checkIn}>
+                Mark Entry (Check In)
+              </button>
+            ) : !user ? (
+              <button type="button" className="primary" onClick={googleLogin}>
+                Staff Login for Check-In
+              </button>
+            ) : (
+              <p className="muted">This page is for verification only.</p>
+            )}
           </section>
         </main>
       </div>
@@ -601,6 +654,9 @@ export default function App() {
                     <span className="event">
                       {ticket.eventName}
                       <span className="badge">{ticket.ticketType}</span>
+                      {ticket.status && ticket.status !== 'active' && (
+                        <span className="badge badge-status">{ticket.status}</span>
+                      )}
                     </span>
                     <span>{ticket.attendeeName}</span>
                     {(ticket.eventDate || ticket.venue) && (
@@ -617,6 +673,9 @@ export default function App() {
                       <button type="button" className="download" onClick={() => downloadTicket(ticket)}>
                         Download Ticket
                       </button>
+                      {(!ticket.status || ticket.status === 'active') && (
+                        <button type="button" onClick={() => cancelTicket(ticket.id)}>Cancel</button>
+                      )}
                       <button type="button" onClick={() => removeTicket(ticket.id)}>Delete</button>
                     </div>
                   </div>

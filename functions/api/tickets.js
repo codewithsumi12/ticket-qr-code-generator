@@ -27,6 +27,8 @@ function toTicket(row) {
     eventDate: row.event_date || '',
     eventTime: row.event_time || '',
     venue: row.venue || '',
+    status: row.status || 'active',
+    checkedInAt: row.checked_in_at || '',
     createdAt: row.created_at,
   };
 }

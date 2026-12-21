@@ -578,3 +578,17 @@ body {
   margin-top: 16px;
   padding: 12px;
 }
+
+.verified.used {
+  background: #b00020;
+}
+
+.badge-status {
+  background: #b00020;
+  margin-left: 6px;
+}
+
+.checkin-msg {
+  font-weight: 700;
+  margin: 16px 0;
+}
