@@ -16,10 +16,16 @@ export async function onRequestGet(context) {
     .bind(context.params.id)
     .first();
   if (!row) return Response.json({ message: 'Ticket not found.' }, { status: 404 });
-  return Response.json(toTicket(row));
+  const ticket = toTicket(row);
+  delete ticket.email; // email stays private; scan page shows no personal info
+  return Response.json(ticket);
 }
 
 export async function onRequestDelete(context) {
+  const pin = context.env.STAFF_PIN || '1234';
+  if (context.request.headers.get('x-staff-pin') !== pin) {
+    return Response.json({ message: 'Staff PIN required.' }, { status: 401 });
+  }
   await context.env.DB
     .prepare('DELETE FROM tickets WHERE id = ?')
     .bind(context.params.id)

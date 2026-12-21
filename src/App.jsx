@@ -124,6 +124,9 @@ export default function App() {
   const [search, setSearch] = useState('');
   const [toast, setToast] = useState('');
   const [scanned] = useState(readScannedTicket);
+  const [pin, setPin] = useState(sessionStorage.getItem('staffPin') || '');
+  const [pinInput, setPinInput] = useState('');
+  const [pinError, setPinError] = useState('');
 
   // Load tickets from the database API; fall back to localStorage
   // when the API is not available (e.g. static hosting).
@@ -131,7 +134,9 @@ export default function App() {
     const saved = localStorage.getItem('tickets');
     const timer = setTimeout(async () => {
       try {
-        const res = await fetch('/api/tickets');
+        const res = await fetch('/api/tickets', {
+          headers: { 'x-staff-pin': sessionStorage.getItem('staffPin') || '' },
+        });
         if (!res.ok) throw new Error('API unavailable');
         const rows = await res.json();
         for (const row of rows) row.qr = await makeQr(row);
@@ -215,7 +220,7 @@ export default function App() {
     // Short pause so staff on slow networks see progress, not a frozen page.
     fetch('/api/tickets', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'x-staff-pin': pin },
       body: JSON.stringify(ticket),
     }).catch(() => {});
     setTimeout(() => {
@@ -229,7 +234,7 @@ export default function App() {
   }
 
   function removeTicket(id) {
-    fetch('/api/tickets/' + id, { method: 'DELETE' }).catch(() => {});
+    fetch('/api/tickets/' + id, { method: 'DELETE', headers: { 'x-staff-pin': pin } }).catch(() => {});
     setTickets(tickets.filter((t) => t.id !== id));
     track('ticket_deleted', { ticketId: id });
   }
@@ -244,6 +249,55 @@ export default function App() {
   });
 
   const vipCount = tickets.filter((t) => t.ticketType === 'VIP').length;
+
+  async function unlock(event) {
+    event.preventDefault();
+    const res = await fetch('/api/tickets', { headers: { 'x-staff-pin': pinInput } }).catch(() => null);
+    if (res && res.status === 401) {
+      setPinError('Wrong PIN. Please try again.');
+      return;
+    }
+    sessionStorage.setItem('staffPin', pinInput);
+    setPin(pinInput);
+    window.location.reload();
+  }
+
+  if (!scanned && !pin) {
+    return (
+      <div className="page">
+        <header className="topbar">
+          <div className="brand">
+            <div className="brand-mark" aria-hidden="true">QR</div>
+            <div>
+              <h1>Ticket QR Code Generator</h1>
+              <p>Event Ticketing Operations</p>
+            </div>
+          </div>
+        </header>
+        <main className="content">
+          <section className="panel verify" aria-labelledby="pin-heading">
+            <h2 id="pin-heading">Staff Access</h2>
+            <p className="muted">Enter the staff PIN to open the ticket generator.</p>
+            <form onSubmit={unlock}>
+              <label htmlFor="staffPin">Staff PIN</label>
+              <input
+                id="staffPin"
+                type="password"
+                inputMode="numeric"
+                value={pinInput}
+                onChange={(e) => { setPinInput(e.target.value); setPinError(''); }}
+                aria-invalid={Boolean(pinError)}
+                className={pinError ? 'invalid' : ''}
+                placeholder="Enter PIN"
+              />
+              {pinError && <p className="error" role="alert">{pinError}</p>}
+              <button type="submit" className="primary">Unlock</button>
+            </form>
+          </section>
+        </main>
+      </div>
+    );
+  }
 
   if (scanned) {
     return (
