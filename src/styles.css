@@ -592,3 +592,37 @@ body {
   font-weight: 700;
   margin: 16px 0;
 }
+
+.scanner {
+  width: 100%;
+  max-width: 420px;
+  aspect-ratio: 1;
+  object-fit: cover;
+  background: #111;
+  border-radius: 16px;
+  margin: 16px auto;
+  display: block;
+}
+
+.scan-ok {
+  background: #e7f6e7;
+  border: 1px solid #2e7d32;
+  color: #1b5e20;
+  font-weight: 700;
+  border-radius: 10px;
+  padding: 14px 16px;
+}
+
+.scan-bad {
+  background: #fdecea;
+  border: 1px solid #b00020;
+  color: #b00020;
+  font-weight: 700;
+  border-radius: 10px;
+  padding: 14px 16px;
+}
+
+a.logout {
+  text-decoration: none;
+  text-align: center;
+}

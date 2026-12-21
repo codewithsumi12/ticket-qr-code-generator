@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { auth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from './firebase.js';
 
@@ -141,6 +141,10 @@ export default function App() {
   const [loginError, setLoginError] = useState('');
   const [scanStatus, setScanStatus] = useState(null);
   const [checkinMsg, setCheckinMsg] = useState('');
+  const [isCheckinPage] = useState(window.location.hash === '#checkin');
+  const [scanResult, setScanResult] = useState(null);
+  const [manualId, setManualId] = useState('');
+  const videoRef = useRef(null);
 
   useEffect(() => {
     if (scanned) {
@@ -354,6 +358,69 @@ export default function App() {
     track('ticket_cancelled', { ticketId: id });
   }
 
+  async function checkInById(id) {
+    const headers = await authHeaders();
+    const infoRes = await fetch('/api/tickets/' + id).catch(() => null);
+    const info = infoRes && infoRes.ok ? await infoRes.json() : null;
+    if (!info) {
+      setScanResult({ ok: false, text: 'Ticket not found: ' + id });
+      return;
+    }
+    if (info.status === 'used') {
+      setScanResult({ ok: false, text: 'Already used — ' + info.attendeeName + ' (' + info.eventName + ')' });
+      return;
+    }
+    if (info.status === 'cancelled') {
+      setScanResult({ ok: false, text: 'Ticket cancelled — ' + info.attendeeName });
+      return;
+    }
+    const res = await fetch('/api/tickets/' + id + '/checkin', { method: 'POST', headers }).catch(() => null);
+    if (res && res.ok) {
+      setScanResult({ ok: true, text: 'Entry marked — ' + info.attendeeName + ' · ' + info.eventName + ' · Seat ' + info.seat });
+      track('gate_checkin', { ticketId: id });
+    } else {
+      setScanResult({ ok: false, text: 'Check-in failed. Login karke dobara try kijiye.' });
+    }
+  }
+
+  useEffect(() => {
+    if (!isCheckinPage || !user) return;
+    let stream;
+    let timer;
+    async function startCamera() {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+        if (videoRef.current) videoRef.current.srcObject = stream;
+        if ('BarcodeDetector' in window) {
+          const detector = new window.BarcodeDetector({ formats: ['qr_code'] });
+          timer = setInterval(async () => {
+            if (!videoRef.current) return;
+            const codes = await detector.detect(videoRef.current).catch(() => []);
+            if (codes.length) {
+              const value = codes[0].rawValue || '';
+              const match = value.match(/#ticket=(.+)/);
+              if (match) {
+                try {
+                  const data = JSON.parse(decodeURIComponent(escape(atob(match[1]))));
+                  clearInterval(timer);
+                  checkInById(data.id);
+                } catch { /* ignore */ }
+              }
+            }
+          }, 700);
+        }
+      } catch {
+        setScanResult({ ok: false, text: 'Camera nahi khula. Neeche Ticket ID daal kar check-in kijiye.' });
+      }
+    }
+    startCamera();
+    return () => {
+      if (timer) clearInterval(timer);
+      if (stream) stream.getTracks().forEach((t) => t.stop());
+    };
+    // eslint-disable-next-line
+  }, [isCheckinPage, user]);
+
   async function googleLogin() {
     setLoginError('');
     try {
@@ -362,6 +429,53 @@ export default function App() {
     } catch {
       setLoginError('Google sign-in was cancelled or failed. Please try again.');
     }
+  }
+
+  if (isCheckinPage) {
+    return (
+      <div className="page">
+        <header className="topbar">
+          <div className="brand">
+            <div className="brand-mark" aria-hidden="true">QR</div>
+            <div>
+              <h1>Gate Check-In</h1>
+              <p>Scan ticket QR to mark entry</p>
+            </div>
+          </div>
+        </header>
+        <main className="content">
+          <section className="panel verify" aria-labelledby="checkin-heading">
+            <h2 id="checkin-heading">Check-In Desk</h2>
+            {!authReady ? (
+              <p className="muted">Loading…</p>
+            ) : !user ? (
+              <>
+                <p className="muted">Staff login ke baad camera scanner khulega.</p>
+                {loginError && <p className="error" role="alert">{loginError}</p>}
+                <button type="button" className="primary" onClick={googleLogin}>
+                  Sign in with Google
+                </button>
+              </>
+            ) : (
+              <>
+                <video ref={videoRef} className="scanner" autoPlay playsInline muted aria-label="QR scanner camera" />
+                <p className="muted">Ticket ka QR camera ke saamne rakhiye — entry apne aap mark ho jayegi.</p>
+                {scanResult && (
+                  <p className={scanResult.ok ? 'scan-ok' : 'scan-bad'} role="status">{scanResult.text}</p>
+                )}
+                <label htmlFor="manualId">Ya Ticket ID daaliye</label>
+                <input id="manualId" type="text" value={manualId}
+                  onChange={(e) => setManualId(e.target.value)} placeholder="e.g. TKT-ABC123" />
+                <button type="button" className="primary"
+                  onClick={() => manualId.trim() && checkInById(manualId.trim())}>
+                  Check In
+                </button>
+              </>
+            )}
+          </section>
+        </main>
+      </div>
+    );
   }
 
   if (!scanned && !authReady) {
@@ -469,9 +583,12 @@ export default function App() {
           <strong>{user ? user.email : 'Ticketing Desk'}</strong>
           Internal tool · Staff only
           {user && (
-            <button type="button" className="logout" onClick={() => signOut(auth)}>
-              Logout
-            </button>
+            <>
+              <a className="logout" href="#checkin">Gate Check-In</a>
+              <button type="button" className="logout" onClick={() => signOut(auth)}>
+                Logout
+              </button>
+            </>
           )}
         </div>
       </header>
