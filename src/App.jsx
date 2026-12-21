@@ -25,12 +25,43 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
   const [search, setSearch] = useState('');
+  const [toast, setToast] = useState('');
 
   // Simulate a slow connection so the loading state is visible.
   useEffect(() => {
     const saved = localStorage.getItem('tickets');
-    const timer = setTimeout(() => {
-      if (saved) setTickets(JSON.parse(saved));
+    const timer = setTimeout(async () => {
+      if (saved) {
+        setTickets(JSON.parse(saved));
+      } else {
+        const samples = [
+          {
+            id: 'TKT-SAMPLE1',
+            eventName: 'Annual Tech Conference 2026',
+            attendeeName: 'Priya Sharma',
+            email: 'priya.sharma@example.com',
+            ticketType: 'VIP',
+            seat: 'A-12',
+            createdAt: new Date().toISOString(),
+          },
+          {
+            id: 'TKT-SAMPLE2',
+            eventName: 'Annual Tech Conference 2026',
+            attendeeName: 'Rahul Verma',
+            email: 'rahul.verma@example.com',
+            ticketType: 'General',
+            seat: 'C-04',
+            createdAt: new Date().toISOString(),
+          },
+        ];
+        for (const sample of samples) {
+          sample.qr = await QRCode.toDataURL(
+            JSON.stringify({ ticketId: sample.id, event: sample.eventName, attendee: sample.attendeeName }),
+            { width: 320, margin: 2 }
+          );
+        }
+        setTickets(samples);
+      }
       setLoading(false);
     }, 900);
     return () => clearTimeout(timer);
@@ -87,6 +118,8 @@ export default function App() {
       setGenerating(false);
       setForm({ eventName: '', attendeeName: '', email: '', ticketType: 'General', seat: '' });
       track('ticket_qr_generated', { ticketId: ticket.id, type: ticket.ticketType });
+      setToast('Ticket ' + ticket.id + ' generated successfully.');
+      setTimeout(() => setToast(''), 3500);
     }, 600);
   }
 
@@ -280,6 +313,9 @@ export default function App() {
         </div>
       </main>
 
+      {toast && (
+        <div className="toast" role="status" aria-live="polite">{toast}</div>
+      )}
       <footer className="footer">
         <p>Ticket QR Code Generator Worker · Internal tool</p>
       </footer>
