@@ -128,10 +128,22 @@ export default function App() {
   const [toast, setToast] = useState('');
   const [scanned] = useState(readScannedTicket);
 
-  // Simulate a slow connection so the loading state is visible.
+  // Load tickets from the database API; fall back to localStorage
+  // when the API is not available (e.g. static hosting).
   useEffect(() => {
     const saved = localStorage.getItem('tickets');
     const timer = setTimeout(async () => {
+      try {
+        const res = await fetch('/api/tickets');
+        if (!res.ok) throw new Error('API unavailable');
+        const rows = await res.json();
+        for (const row of rows) row.qr = await makeQr(row);
+        setTickets(rows);
+        setLoading(false);
+        return;
+      } catch {
+        // fall through to local storage below
+      }
       if (saved) {
         setTickets(JSON.parse(saved));
       } else {
@@ -204,6 +216,11 @@ export default function App() {
     };
     ticket.qr = await makeQr(ticket);
     // Short pause so staff on slow networks see progress, not a frozen page.
+    fetch('/api/tickets', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(ticket),
+    }).catch(() => {});
     setTimeout(() => {
       setTickets([ticket, ...tickets]);
       setGenerating(false);
@@ -215,6 +232,7 @@ export default function App() {
   }
 
   function removeTicket(id) {
+    fetch('/api/tickets/' + id, { method: 'DELETE' }).catch(() => {});
     setTickets(tickets.filter((t) => t.id !== id));
     track('ticket_deleted', { ticketId: id });
   }
