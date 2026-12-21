@@ -60,9 +60,6 @@ async function downloadTicket(ticket) {
   ctx.fillStyle = '#141414';
   ctx.font = 'bold 34px Arial';
   ctx.fillText(ticket.attendeeName, 40, 150);
-  ctx.font = '18px Arial';
-  ctx.fillStyle = '#555555';
-  ctx.fillText(ticket.email, 40, 182);
 
   const rows = [
     ['TICKET TYPE', ticket.ticketType],
@@ -265,7 +262,6 @@ export default function App() {
             <p className="verified">✓ Valid Ticket</p>
             <h2 id="verify-heading">{scanned.eventName}</h2>
             <p className="verify-name">{scanned.attendeeName}</p>
-            <p className="muted">{scanned.email}</p>
             <div className="ticket-meta">
               <div><span>Ticket Type</span><strong>{scanned.ticketType}</strong></div>
               <div><span>Seat</span><strong>{scanned.seat}</strong></div>
@@ -434,7 +430,6 @@ export default function App() {
                       <span className="badge">{ticket.ticketType}</span>
                     </span>
                     <span>{ticket.attendeeName}</span>
-                    <span className="muted">{ticket.email}</span>
                     <div className="ticket-meta">
                       <div><span>Ticket ID</span><strong>{ticket.id}</strong></div>
                       <div><span>Seat</span><strong>{ticket.seat}</strong></div>
