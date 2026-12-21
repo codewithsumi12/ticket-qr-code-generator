@@ -26,14 +26,21 @@ npm install
 npm run dev
 ```
 
-## Database Schema (planned)
+## Database
+
+Tickets are stored in Cloudflare D1 (SQLite) through Pages Functions in
+`functions/api/`. The QR code links to a verification page showing the
+ticket details; the attendee email is kept inside the QR payload for
+verification only and is not printed on the ticket.
+
+## Database Schema
 
 | Table   | Columns                                                                 |
 |---------|-------------------------------------------------------------------------|
 | events  | id, name, venue, starts_at, created_at                                  |
 | tickets | id, event_id (FK), attendee_name, email, type, seat, qr_payload, status, created_at |
 
-## API Contracts (planned)
+## API Contracts
 
 - `POST /api/tickets` — create ticket, returns ticket with QR payload
 - `GET /api/tickets?search=` — list/search tickets
