@@ -21,10 +21,11 @@ export async function onRequestGet(context) {
   return Response.json(ticket);
 }
 
+import { verifyStaff } from '../../_auth.js';
+
 export async function onRequestDelete(context) {
-  const pin = context.env.STAFF_PIN || '1234';
-  if (context.request.headers.get('x-staff-pin') !== pin) {
-    return Response.json({ message: 'Staff PIN required.' }, { status: 401 });
+  if (!(await verifyStaff(context))) {
+    return Response.json({ message: 'Staff login required.' }, { status: 401 });
   }
   await context.env.DB
     .prepare('DELETE FROM tickets WHERE id = ?')

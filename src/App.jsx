@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
+import { auth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from './firebase.js';
 
 // Remove characters that could break markup before storing user text.
 function sanitize(text) {
@@ -124,9 +125,19 @@ export default function App() {
   const [search, setSearch] = useState('');
   const [toast, setToast] = useState('');
   const [scanned] = useState(readScannedTicket);
-  const [pin, setPin] = useState(sessionStorage.getItem('staffPin') || '');
-  const [pinInput, setPinInput] = useState('');
-  const [pinError, setPinError] = useState('');
+  const [user, setUser] = useState(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [loginError, setLoginError] = useState('');
+
+  useEffect(() => onAuthStateChanged(auth, (u) => {
+    setUser(u);
+    setAuthReady(true);
+  }), []);
+
+  async function authHeaders() {
+    if (!auth.currentUser) return {};
+    return { Authorization: 'Bearer ' + (await auth.currentUser.getIdToken()) };
+  }
 
   // Load tickets from the database API; fall back to localStorage
   // when the API is not available (e.g. static hosting).
@@ -134,9 +145,7 @@ export default function App() {
     const saved = localStorage.getItem('tickets');
     const timer = setTimeout(async () => {
       try {
-        const res = await fetch('/api/tickets', {
-          headers: { 'x-staff-pin': sessionStorage.getItem('staffPin') || '' },
-        });
+        const res = await fetch('/api/tickets', { headers: await authHeaders() });
         if (!res.ok) throw new Error('API unavailable');
         const rows = await res.json();
         for (const row of rows) row.qr = await makeQr(row);
@@ -177,7 +186,7 @@ export default function App() {
       setLoading(false);
     }, 900);
     return () => clearTimeout(timer);
-  }, []);
+  }, [user]);
 
   useEffect(() => {
     if (!loading) localStorage.setItem('tickets', JSON.stringify(tickets));
@@ -218,11 +227,13 @@ export default function App() {
     };
     ticket.qr = await makeQr(ticket);
     // Short pause so staff on slow networks see progress, not a frozen page.
-    fetch('/api/tickets', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-staff-pin': pin },
-      body: JSON.stringify(ticket),
-    }).catch(() => {});
+    authHeaders().then((headers) =>
+      fetch('/api/tickets', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...headers },
+        body: JSON.stringify(ticket),
+      })
+    ).catch(() => {});
     setTimeout(() => {
       setTickets([ticket, ...tickets]);
       setGenerating(false);
@@ -234,7 +245,9 @@ export default function App() {
   }
 
   function removeTicket(id) {
-    fetch('/api/tickets/' + id, { method: 'DELETE', headers: { 'x-staff-pin': pin } }).catch(() => {});
+    authHeaders().then((headers) =>
+      fetch('/api/tickets/' + id, { method: 'DELETE', headers })
+    ).catch(() => {});
     setTickets(tickets.filter((t) => t.id !== id));
     track('ticket_deleted', { ticketId: id });
   }
@@ -250,19 +263,30 @@ export default function App() {
 
   const vipCount = tickets.filter((t) => t.ticketType === 'VIP').length;
 
-  async function unlock(event) {
-    event.preventDefault();
-    const res = await fetch('/api/tickets', { headers: { 'x-staff-pin': pinInput } }).catch(() => null);
-    if (res && res.status === 401) {
-      setPinError('Wrong PIN. Please try again.');
-      return;
+  async function googleLogin() {
+    setLoginError('');
+    try {
+      await signInWithPopup(auth, new GoogleAuthProvider());
+      track('staff_google_login', {});
+    } catch {
+      setLoginError('Google sign-in was cancelled or failed. Please try again.');
     }
-    sessionStorage.setItem('staffPin', pinInput);
-    setPin(pinInput);
-    window.location.reload();
   }
 
-  if (!scanned && !pin) {
+  if (!scanned && !authReady) {
+    return (
+      <div className="page">
+        <main className="content">
+          <div className="state" role="status" aria-live="polite">
+            <div className="spinner" aria-hidden="true" />
+            <p>Loading…</p>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  if (!scanned && !user) {
     return (
       <div className="page">
         <header className="topbar">
@@ -275,24 +299,13 @@ export default function App() {
           </div>
         </header>
         <main className="content">
-          <section className="panel verify" aria-labelledby="pin-heading">
-            <h2 id="pin-heading">Staff Access</h2>
-            <p className="muted">Enter the staff PIN to open the ticket generator.</p>
-            <form onSubmit={unlock}>
-              <label htmlFor="staffPin">Staff PIN</label>
-              <input
-                id="staffPin"
-                type="password"
-                inputMode="numeric"
-                value={pinInput}
-                onChange={(e) => { setPinInput(e.target.value); setPinError(''); }}
-                aria-invalid={Boolean(pinError)}
-                className={pinError ? 'invalid' : ''}
-                placeholder="Enter PIN"
-              />
-              {pinError && <p className="error" role="alert">{pinError}</p>}
-              <button type="submit" className="primary">Unlock</button>
-            </form>
+          <section className="panel verify" aria-labelledby="login-heading">
+            <h2 id="login-heading">Staff Login</h2>
+            <p className="muted">Sign in with your Google account to open the ticket generator.</p>
+            {loginError && <p className="error" role="alert">{loginError}</p>}
+            <button type="button" className="primary" onClick={googleLogin}>
+              Sign in with Google
+            </button>
           </section>
         </main>
       </div>
@@ -340,8 +353,13 @@ export default function App() {
           </div>
         </div>
         <div className="topbar-meta">
-          <strong>Ticketing Desk</strong>
+          <strong>{user ? user.email : 'Ticketing Desk'}</strong>
           Internal tool · Staff only
+          {user && (
+            <button type="button" className="logout" onClick={() => signOut(auth)}>
+              Logout
+            </button>
+          )}
         </div>
       </header>
 

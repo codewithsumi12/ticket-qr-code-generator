@@ -25,14 +25,11 @@ function toTicket(row) {
   };
 }
 
-function authorized(context) {
-  const pin = context.env.STAFF_PIN || '1234';
-  return context.request.headers.get('x-staff-pin') === pin;
-}
+import { verifyStaff } from '../_auth.js';
 
 export async function onRequestGet(context) {
-  if (!authorized(context)) {
-    return Response.json({ message: 'Staff PIN required.' }, { status: 401 });
+  if (!(await verifyStaff(context))) {
+    return Response.json({ message: 'Staff login required.' }, { status: 401 });
   }
   const db = context.env.DB;
   await ensureTable(db);
@@ -43,8 +40,8 @@ export async function onRequestGet(context) {
 }
 
 export async function onRequestPost(context) {
-  if (!authorized(context)) {
-    return Response.json({ message: 'Staff PIN required.' }, { status: 401 });
+  if (!(await verifyStaff(context))) {
+    return Response.json({ message: 'Staff login required.' }, { status: 401 });
   }
   const db = context.env.DB;
   await ensureTable(db);
